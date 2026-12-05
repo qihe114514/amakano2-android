@@ -1,21 +1,27 @@
 package cn.amakanotwo.qihe
 
+import android.animation.ValueAnimator
 import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,24 +33,32 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -52,80 +66,47 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.neoruaa.glasmio.glass.GlassEmphasis
 import io.github.neoruaa.glasmio.glass.GlassSurface
+import io.github.neoruaa.glasmio.glass.LocalGlassBackdrop
 import io.github.neoruaa.glasmio.glass.NavigationGlassMaterial
+import io.github.neoruaa.glasmio.glass.progressiveBlurBackdrop
+import io.github.neoruaa.glasmio.glass.render.Backdrop
+import io.github.neoruaa.glasmio.glass.render.backdrops.LayerBackdrop
+import io.github.neoruaa.glasmio.glass.render.backdrops.layerBackdrop
+import io.github.neoruaa.glasmio.glass.render.backdrops.rememberCombinedBackdrop
+import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
 import io.github.neoruaa.glasmio.ui.GlasmioButton
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.sign
+import androidx.compose.runtime.LaunchedEffect
 
 @Composable
 fun AmakanoApp(state: AndroidState, controller: AndroidController, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
+    val scrollDepth = remember { mutableFloatStateOf(0f) }
+    val pageContentBackdrop = rememberLayerBackdrop()
+    val glassBackdrop = rememberCombinedBackdrop(LocalGlassBackdrop.current, pageContentBackdrop)
+    val density = LocalDensity.current
+    val blurDistancePx = with(density) { 48.dp.toPx() }
+    LaunchedEffect(state.page) { scrollDepth.floatValue = 0f }
 
-    Scaffold(
-        modifier = modifier,
-        containerColor = Color.Transparent,
-        contentWindowInsets = WindowInsets(0),
-        bottomBar = {
-            GlassSurface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-                shape = RoundedCornerShape(27.dp),
-                material = NavigationGlassMaterial.RegularSmall,
-            ) {
-                NavigationBar(
-                    containerColor = Color.Transparent,
-                    contentColor = Color.White,
-                    windowInsets = WindowInsets(0),
-                ) {
-                    AppPage.entries.forEach { page ->
-                        NavigationBarItem(
-                            selected = state.page == page,
-                            onClick = { controller.navigate(page) },
-                            icon = {
-                                Icon(
-                                    painter = painterResource(symbolFor(page)),
-                                    contentDescription = page.title,
-                                    modifier = Modifier.size(21.dp),
-                                    tint = Color.White,
-                                )
-                            },
-                            label = { Text(page.title, fontSize = 11.sp) },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = Color.White,
-                                selectedTextColor = Color.White,
-                                indicatorColor = Color(0x66ED9CC2),
-                                unselectedIconColor = Color(0xFFDDD8E3),
-                                unselectedTextColor = Color(0xFFDDD8E3),
-                            ),
-                        )
-                    }
-                }
-            }
-        },
-    ) { contentPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(contentPadding)
-                .padding(horizontal = 18.dp),
+    Box(modifier = modifier.fillMaxSize()) {
+        ElasticPageContainer(
+            modifier = Modifier.fillMaxSize(),
+            page = state.page,
+            scrollDepth = scrollDepth,
+            pageBackdrop = pageContentBackdrop,
         ) {
-            AppHeader(state)
-            state.error.takeIf(String::isNotBlank)?.let { detail ->
-                GlassCard(modifier = Modifier.fillMaxWidth(), emphasis = GlassEmphasis.Regular) {
-                    Text(detail, color = Color(0xFFFFC6B8), style = MaterialTheme.typography.bodyMedium)
-                }
-                Spacer(Modifier.height(10.dp))
-            }
             AnimatedContent(
                 targetState = state.page,
                 transitionSpec = { fadeIn() togetherWith fadeOut() },
                 label = "root tab",
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.fillMaxSize(),
             ) { page ->
                 when (page) {
                     AppPage.HOME -> HomePage(state, controller)
@@ -136,9 +117,187 @@ fun AmakanoApp(state: AndroidState, controller: AndroidController, modifier: Mod
                 }
             }
         }
-    }
 
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .height(if (state.error.isBlank()) 114.dp else 176.dp)
+                .progressiveBlurBackdrop(
+                    backdrop = glassBackdrop,
+                    active = true,
+                    alpha = { (scrollDepth.floatValue / blurDistancePx).coerceIn(0f, 1f) },
+                    maxRadius = 28.dp,
+                )
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(Color(0xE6171722), Color(0x8C1A1822), Color.Transparent),
+                    ),
+                ),
+        ) {
+            Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
+                AppHeader(state)
+                state.error.takeIf(String::isNotBlank)?.let { detail ->
+                    GlassCard(modifier = Modifier.fillMaxWidth(), emphasis = GlassEmphasis.Regular) {
+                        Text(
+                            detail,
+                            color = Color(0xFFFFC6B8),
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+
+        NavigationDock(
+            selectedPage = state.page,
+            onSelect = controller::navigate,
+            backdrop = glassBackdrop,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+        )
+    }
 }
+
+@Composable
+private fun NavigationDock(
+    selectedPage: AppPage,
+    onSelect: (AppPage) -> Unit,
+    backdrop: Backdrop,
+    modifier: Modifier = Modifier,
+) {
+    GlassSurface(
+        modifier = modifier,
+        shape = RoundedCornerShape(34.dp),
+        material = NavigationGlassMaterial.RegularMedium,
+        backdrop = backdrop,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(68.dp)
+                .padding(horizontal = 7.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            AppPage.entries.forEach { page ->
+                val selected = selectedPage == page
+                val scale by animateFloatAsState(
+                    targetValue = if (selected) 1.06f else 1f,
+                    animationSpec = spring(dampingRatio = 0.82f, stiffness = 520f),
+                    label = "dock selection",
+                )
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(54.dp)
+                        .clip(RoundedCornerShape(21.dp))
+                        .background(if (selected) Color(0x40F3A8C8) else Color.Transparent)
+                        .clickable(role = Role.Tab, onClick = { onSelect(page) })
+                        .semantics { this.selected = selected },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(symbolFor(page)),
+                        contentDescription = page.title,
+                        modifier = Modifier
+                            .size(22.dp)
+                            .graphicsLayer { scaleX = scale; scaleY = scale },
+                        tint = if (selected) Color.White else Color(0xFFD9D4E0),
+                    )
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        text = page.title,
+                        color = if (selected) Color.White else Color(0xFFD9D4E0),
+                        fontSize = 9.sp,
+                        lineHeight = 11.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ElasticPageContainer(
+    modifier: Modifier,
+    page: AppPage,
+    scrollDepth: androidx.compose.runtime.MutableFloatState,
+    pageBackdrop: LayerBackdrop,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    BoxWithConstraints(modifier = modifier) {
+        val heightPx = with(LocalDensity.current) { maxHeight.toPx() }
+        val overscroll = remember { mutableFloatStateOf(0f) }
+        LaunchedEffect(page) { overscroll.floatValue = 0f }
+        val connection = remember(heightPx, overscroll, scrollDepth) {
+            object : NestedScrollConnection {
+                override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                    val current = overscroll.floatValue
+                    if (current == 0f || current * available.y >= 0f) return Offset.Zero
+                    val consumed = available.y.coerceIn(-abs(current), abs(current))
+                    overscroll.floatValue = current + consumed
+                    return Offset(x = 0f, y = consumed)
+                }
+
+                override fun onPostScroll(
+                    consumed: Offset,
+                    available: Offset,
+                    source: NestedScrollSource,
+                ): Offset {
+                    scrollDepth.floatValue = (scrollDepth.floatValue - consumed.y).coerceAtLeast(0f)
+                    if (source != NestedScrollSource.UserInput || available.y == 0f) return Offset.Zero
+                    overscroll.floatValue = (overscroll.floatValue + available.y).coerceIn(-heightPx, heightPx)
+                    return Offset(x = 0f, y = available.y)
+                }
+
+                override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                    val initial = overscroll.floatValue
+                    if (initial != 0f) {
+                        if (ValueAnimator.areAnimatorsEnabled()) {
+                            animate(
+                                initialValue = initial,
+                                targetValue = 0f,
+                                animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f),
+                            ) { value, _ -> overscroll.floatValue = value }
+                        } else {
+                            overscroll.floatValue = 0f
+                        }
+                    }
+                    return Velocity(x = 0f, y = available.y)
+                }
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .nestedScroll(connection)
+                .graphicsLayer {
+                    translationY = rubberBandOffset(overscroll.floatValue, heightPx)
+                }
+                .layerBackdrop(pageBackdrop),
+            content = content,
+        )
+    }
+}
+
+private fun rubberBandOffset(distance: Float, dimension: Float): Float {
+    if (distance == 0f || dimension <= 0f) return 0f
+    val resisted = abs(distance) * dimension * RUBBER_BAND_CONSTANT /
+        (dimension + RUBBER_BAND_CONSTANT * abs(distance))
+    return resisted * distance.sign
+}
+
+private const val RUBBER_BAND_CONSTANT = 0.55f
+
+private fun pageTopInset(state: AndroidState) = if (state.error.isBlank()) 96.dp else 176.dp
 
 @Composable
 private fun AppHeader(state: AndroidState) {
@@ -175,7 +334,11 @@ private fun AppHeader(state: AndroidState) {
 @Composable
 private fun HomePage(state: AndroidState, controller: AndroidController) {
     Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 18.dp)
+            .padding(top = pageTopInset(state), bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         GlassCard(
@@ -194,7 +357,7 @@ private fun HomePage(state: AndroidState, controller: AndroidController) {
                 Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
                     Text("把故事带去手腕", color = Color.White, fontSize = 27.sp, lineHeight = 32.sp, fontWeight = FontWeight.SemiBold)
                     Text(
-                        "同步个人线章节，管理手环存档与阅读统计。",
+                        "同步个人线章节，查看手环存档与阅读统计。",
                         color = Color(0xFFE2D9E7),
                         fontSize = 14.sp,
                         lineHeight = 21.sp,
@@ -258,7 +421,7 @@ private fun HomePage(state: AndroidState, controller: AndroidController) {
 private fun PacksPage(state: AndroidState, controller: AndroidController) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 22.dp),
+        contentPadding = PaddingValues(start = 18.dp, top = pageTopInset(state), end = 18.dp, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(11.dp),
     ) {
         item {
@@ -345,7 +508,7 @@ private fun SavesPage(state: AndroidState, controller: AndroidController) {
     val clipboard = LocalClipboardManager.current
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 22.dp),
+        contentPadding = PaddingValues(start = 18.dp, top = pageTopInset(state), end = 18.dp, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(11.dp),
     ) {
         item {
@@ -404,7 +567,11 @@ private fun SaveCard(title: String, save: JSONObject) {
 private fun StatsPage(state: AndroidState, controller: AndroidController) {
     val stats = state.stats
     Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 18.dp)
+            .padding(top = pageTopInset(state), bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         SectionIntro(
@@ -459,7 +626,11 @@ private fun SettingsPage(state: AndroidState, controller: AndroidController) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 18.dp)
+            .padding(top = pageTopInset(state), bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         SectionIntro("设置", "设备连接与传输偏好。")

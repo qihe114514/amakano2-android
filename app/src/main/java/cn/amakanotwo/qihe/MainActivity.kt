@@ -5,12 +5,14 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
+import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -24,28 +26,30 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            GlasmioTheme {
-                val controller: AndroidController = viewModel()
-                val state = controller.state.collectAsStateWithLifecycle().value
-                GlasmioBackdropHost(
-                    modifier = Modifier.fillMaxSize(),
-                    sampledContent = {
-                        Box(
-                            Modifier
-                                .fillMaxSize()
-                                .background(ambientBackground),
-                        )
-                    },
-                    overlayContent = {
-                        AmakanoApp(
-                            state = state,
-                            controller = controller,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .windowInsetsPadding(WindowInsets.safeDrawing),
-                        )
-                    },
-                )
+            CompositionLocalProvider(LocalOverscrollFactory provides null) {
+                GlasmioTheme {
+                    val controller: AndroidController = viewModel()
+                    val state = controller.state.collectAsStateWithLifecycle().value
+                    GlasmioBackdropHost(
+                        modifier = Modifier.fillMaxSize(),
+                        sampledContent = {
+                            Box(
+                                Modifier
+                                    .fillMaxSize()
+                                    .background(ambientBackground),
+                            )
+                        },
+                        overlayContent = {
+                            AmakanoApp(
+                                state = state,
+                                controller = controller,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .windowInsetsPadding(WindowInsets.safeDrawing),
+                            )
+                        },
+                    )
+                }
             }
         }
     }
