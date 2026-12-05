@@ -1,0 +1,35 @@
+{
+  "version": 2,
+  "packs": [
+    {
+      "file": "p02.pack",
+      "id": "千岁线",
+      "number": 2,
+      "title": "千岁线 · 第6-8章",
+      "bytes": 2303043,
+      "minutes": 718,
+      "scenes": 1147,
+      "dialogues": 11867
+    },
+    {
+      "file": "p03.pack",
+      "id": "玲线",
+      "number": 3,
+      "title": "玲线 · 第9-11章",
+      "bytes": 2963707,
+      "minutes": 752,
+      "scenes": 713,
+      "dialogues": 12814
+    },
+    {
+      "file": "p04.pack",
+      "id": "结灯线",
+      "number": 4,
+      "title": "结灯线 · 第12-14章",
+      "bytes": 3473384,
+      "minutes": 804,
+      "scenes": 912,
+      "dialogues": 12568
+    }
+  ]
+}

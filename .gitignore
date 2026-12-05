@@ -1,0 +1,15 @@
+.gradle/
+.kotlin/
+**/build/
+local.properties
+.signing/
+*.jks
+*.keystore
+*.pem
+*.p12
+*.pfx
+signing.properties
+.env
+.env.*
+captures/
+.DS_Store
