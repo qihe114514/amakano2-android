@@ -2,6 +2,7 @@ package cn.amakanotwo.qihe
 
 import android.app.Application
 import android.util.Log
+import android.widget.Toast
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
@@ -26,6 +27,7 @@ enum class AppPage(val title: String, val symbol: String) {
     SAVES("存档", "bookmark.fill"),
     STATS("统计", "chart.bar.fill"),
     SETTINGS("设置", "gearshape.fill"),
+    ABOUT("关于", "info.circle.fill"),
 }
 
 data class TransferProgress(
@@ -59,6 +61,12 @@ data class AndroidState(
     val autoSave: JSONObject? = null,
     val stats: JSONObject? = null,
     val logLines: List<String> = emptyList(),
+    // 更新检测
+    val updateChecking: Boolean = false,
+    val updateStatus: String = "",
+    val updateAvailable: Boolean = false,
+    val updateLatest: String = "",
+    val appVersion: String = "",
 )
 
 private data class ReplyAssembly(val total: Int, val pieces: MutableMap<Int, String>)
@@ -98,6 +106,55 @@ class AndroidController(application: Application) : AndroidViewModel(application
             runCatching { BandProtocol.packs(getApplication<Application>().assets) }
                 .onSuccess { packs -> _state.update { it.copy(library = packs) } }
                 .onFailure { reportError(it) }
+        }
+        val packageInfo = runCatching {
+            getApplication<Application>().packageManager.getPackageInfo(getApplication<Application>().packageName, 0)
+        }.getOrNull()
+        val versionName = packageInfo?.versionName ?: "unknown"
+        val versionCode = packageInfo?.longVersionCode ?: 0L
+        _state.update { it.copy(appVersion = "$versionName ($versionCode)") }
+    }
+
+    /** 打开 QQ 群加群页（官方跳转链接）。失败时回退到群号展示。 */
+    fun openQqGroup() {
+        val context = getApplication<Application>()
+        runCatching {
+            context.startActivity(
+                android.content.Intent(
+                    android.content.Intent.ACTION_VIEW,
+                    android.net.Uri.parse("https://qm.qq.com/q/Ow1AtIKsUi"),
+                ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }.onFailure {
+            Toast.makeText(context, "无法打开链接，请手动搜索 QQ 群 1105166284", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    fun openReleasePage() {
+        val context = getApplication<Application>()
+        runCatching {
+            context.startActivity(
+                android.content.Intent(
+                    android.content.Intent.ACTION_VIEW,
+                    android.net.Uri.parse("https://github.com/qihe114514/amakano2-android/releases/latest"),
+                ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }.onFailure {
+            Toast.makeText(context, "无法打开链接", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    fun openLicensePage() {
+        val context = getApplication<Application>()
+        runCatching {
+            context.startActivity(
+                android.content.Intent(
+                    android.content.Intent.ACTION_VIEW,
+                    android.net.Uri.parse("https://creativecommons.org/licenses/by-nc-nd/4.0/"),
+                ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }.onFailure {
+            Toast.makeText(context, "无法打开链接", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -472,6 +529,65 @@ class AndroidController(application: Application) : AndroidViewModel(application
 
     private fun addLog(line: String) = _state.update {
         it.copy(logLines = (it.logLines + line).takeLast(MAX_LOG_LINES))
+    }
+
+    fun checkUpdate() {
+        if (_state.value.updateChecking) return
+        viewModelScope.launch(Dispatchers.IO) {
+            _state.update { it.copy(updateChecking = true, updateStatus = "正在检查更新…") }
+            val result = runCatching {
+                // 国内优先走 gh-proxy，失败后降级直连 GitHub API
+                val ghProxyUrl = "https://gh-proxy.com/https://api.github.com/repos/qihe114514/amakano2-android/releases/latest"
+                val directUrl = "https://api.github.com/repos/qihe114514/amakano2-android/releases/latest"
+                val body = try {
+                    fetchUrl(ghProxyUrl)
+                } catch (_: Exception) {
+                    fetchUrl(directUrl)
+                }
+                val json = org.json.JSONObject(body)
+                json.optString("tag_name").ifEmpty { json.optString("name") }
+                    .ifEmpty { error("发布信息中找不到版本号") }
+            }
+            val currentCode = getApplication<android.app.Application>().packageManager
+                .getPackageInfo(getApplication<android.app.Application>().packageName, 0)
+                .longVersionCode.toInt()
+            val currentName = getApplication<android.app.Application>().packageManager
+                .getPackageInfo(getApplication<android.app.Application>().packageName, 0)
+                .versionName ?: "unknown"
+            result.fold(
+                onSuccess = { latest ->
+                    val latestCode = latest.trimStart('v', 'V').split('.').mapNotNull(String::toIntOrNull)
+                    val currentParts = currentName.split('.').mapNotNull(String::toIntOrNull)
+                    val available = latestCode.zip(currentParts).any { (l, c) -> l > c } ||
+                        (latestCode.size > currentParts.size && latestCode.take(currentParts.size) == currentParts)
+                    _state.update {
+                        it.copy(
+                            updateChecking = false,
+                            updateLatest = latest,
+                            updateAvailable = available,
+                            updateStatus = if (available) "发现新版本 $latest（当前 $currentName）" else "当前 $currentName 已是最新",
+                        )
+                    }
+                },
+                onFailure = { e ->
+                    _state.update { it.copy(updateChecking = false, updateStatus = "检查失败：${e.message}") }
+                }
+            )
+        }
+    }
+
+    private fun fetchUrl(url: String): String {
+        val conn = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+        conn.setRequestProperty("Accept", "application/json")
+        conn.setRequestProperty("User-Agent", "amakano2-android/update-check")
+        conn.connectTimeout = 12_000
+        conn.readTimeout = 12_000
+        try {
+            check(conn.responseCode in 200..299) { "服务器返回 ${conn.responseCode}" }
+            return conn.inputStream.bufferedReader().readText()
+        } finally {
+            conn.disconnect()
+        }
     }
 
     override fun onCleared() {

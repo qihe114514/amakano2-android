@@ -7,6 +7,7 @@
 
     <application
         android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
         android:label="甜蜜女友2 导入器"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"

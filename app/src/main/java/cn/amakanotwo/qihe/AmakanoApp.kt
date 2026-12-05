@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -86,7 +87,10 @@ fun AmakanoApp(state: AndroidState, controller: AndroidController, modifier: Mod
             // 玻璃顶栏：标题 + 页面动作。渐进模糊由 edgeBlur 对整条 bar 生效。
             Column(Modifier.fillMaxWidth()) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(56.dp)
+                        .padding(horizontal = 20.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -195,6 +199,7 @@ fun AmakanoApp(state: AndroidState, controller: AndroidController, modifier: Mod
                             clipboard.setText(AnnotatedString(state.logLines.joinToString("\n")))
                             Toast.makeText(context, "运行日志已复制", Toast.LENGTH_SHORT).show()
                         }
+                        AppPage.ABOUT -> aboutItems(state, controller)
                     }
                 }
             }
@@ -218,6 +223,7 @@ private fun LiquidNavigationDock(
             GlasmioTabItem(AppPage.SAVES, "存档", SfSymbol.StarFilled),
             GlasmioTabItem(AppPage.STATS, "统计", SfSymbol.ClockFilled),
             GlasmioTabItem(AppPage.SETTINGS, "设置", SfSymbol.Settings),
+            GlasmioTabItem(AppPage.ABOUT, "关于", SfSymbol.InfoCircle),
         )
     }
     Box(
@@ -555,6 +561,7 @@ private val AppPage.screenTitle: String
         AppPage.SAVES -> "手环存档"
         AppPage.STATS -> "阅读统计"
         AppPage.SETTINGS -> "设置"
+        AppPage.ABOUT -> "关于"
     }
 
 @Composable
@@ -564,6 +571,62 @@ private fun formatBytes(bytes: Long): String = when {
     bytes >= 1_000_000 -> "%.1f MB".format(Locale.ROOT, bytes / 1_000_000.0)
     bytes >= 1_000 -> "%.0f KB".format(Locale.ROOT, bytes / 1_000.0)
     else -> "$bytes B"
+}
+
+private fun LazyListScope.aboutItems(state: AndroidState, controller: AndroidController) {
+    item(key = "about-info") {
+        Group("关于") {
+            GlasmioListRow("应用名称", detail = "甜蜜女友2 导入器", showTopSeparator = false)
+            GlasmioListRow("开发者", detail = "其核")
+            GlasmioListRow("版本", detail = state.appVersion)
+        }
+    }
+    item(key = "about-contact") {
+        Group("联系") {
+            GlasmioListRow(
+                title = "官方 QQ 群",
+                subtitle = "1105166284 · 点击跳转",
+                onClick = { controller.openQqGroup() },
+                showTopSeparator = false,
+                showDisclosure = true,
+            )
+        }
+    }
+    item(key = "about-update") {
+        Group("更新") {
+            GlasmioListRow(
+                title = "检查更新",
+                subtitle = state.updateStatus.ifEmpty { null },
+                onClick = controller::checkUpdate,
+                enabled = !state.updateChecking,
+                showTopSeparator = false,
+                showDisclosure = false,
+            )
+            if (state.updateAvailable) {
+                GlasmioListRow(
+                    title = "下载新版本 ${state.updateLatest}",
+                    onClick = { controller.openReleasePage() },
+                    showDisclosure = true,
+                )
+            }
+        }
+    }
+    item(key = "about-license") {
+        Group("开源许可") {
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                SecondaryText("本项目在 CC BY-NC-ND 4.0 许可下发布，禁止商业使用、禁止再分发、禁止在闭源衍生作品中使用。")
+                SecondaryText("《甜蜜女友2》原作版权归 AZARASHI SOFT 所有，本项目与原权利方不存在授权关系。")
+            }
+            GlasmioListRow(
+                title = "查看许可证",
+                onClick = { controller.openLicensePage() },
+                showDisclosure = true,
+            )
+        }
+    }
 }
 
 private fun formatTime(timestamp: Long): String {
