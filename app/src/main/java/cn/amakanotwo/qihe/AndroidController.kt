@@ -103,8 +103,10 @@ class AndroidController(application: Application) : AndroidViewModel(application
 
     fun navigate(page: AppPage) {
         _state.update { it.copy(page = page) }
-        if (page == AppPage.STATS && _state.value.stats == null) refreshStats()
-        if (page == AppPage.SAVES && _state.value.saves.length() == 0) refreshSaves()
+        val current = _state.value
+        if (!current.connected) return
+        if (page == AppPage.STATS && current.stats == null) refreshStats()
+        if (page == AppPage.SAVES && current.saves.length() == 0) refreshSaves()
     }
 
     fun connect() {

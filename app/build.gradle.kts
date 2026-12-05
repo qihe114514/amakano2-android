@@ -26,8 +26,8 @@ android {
         applicationId = "cn.amakanotwo.qihe"
         minSdk = 31
         targetSdk = 35
-        versionCode = 6
-        versionName = "1.0.5"
+        versionCode = 7
+        versionName = "1.0.6"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -88,6 +88,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
 
     implementation("io.github.neoruaa.glasmio:glasmio-ui:0.1.6")
+    implementation("io.github.neoruaa.glasmio:glasmio-scaffold:0.1.6")
 
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
