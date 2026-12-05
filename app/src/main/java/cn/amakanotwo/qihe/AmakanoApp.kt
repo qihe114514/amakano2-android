@@ -1,7 +1,16 @@
 package cn.amakanotwo.qihe
 
 import android.widget.Toast
-import androidx.compose.foundation.background
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,32 +21,26 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Icon
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.key
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -50,11 +53,16 @@ import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.glass.GlassEmphasis
 import io.github.neoruaa.glasmio.glass.GlassSurface
 import io.github.neoruaa.glasmio.glass.NavigationGlassMaterial
+import io.github.neoruaa.glasmio.icons.SfIcon
+import io.github.neoruaa.glasmio.icons.SfSymbol
 import io.github.neoruaa.glasmio.scaffold.GlasmioOverscrollHost
 import io.github.neoruaa.glasmio.scaffold.GlasmioScaffold
+import io.github.neoruaa.glasmio.ui.CompactBottomControlSize
 import io.github.neoruaa.glasmio.ui.GlasmioButton
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
 import io.github.neoruaa.glasmio.ui.GlasmioListRow
+import io.github.neoruaa.glasmio.ui.GlasmioNavigationBar
+import io.github.neoruaa.glasmio.ui.GlasmioTabItem
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -66,70 +74,116 @@ fun AmakanoApp(state: AndroidState, controller: AndroidController, modifier: Mod
     val clipboard = LocalClipboardManager.current
     val connectedAndIdle = state.connected && !state.busy
 
+    // Dock 收缩进度：目前固定展开（0f）。预留将来滚动时收缩成图标。
+    val compactProgress = remember { mutableStateOf(0f) }
+
     GlasmioScaffold(
         modifier = modifier.fillMaxSize().clipToBounds(),
-        containerColor = Color.Transparent,
+        containerColor = GlasmioTheme.colors.groupedBackground,
         contentWindowInsets = WindowInsets(0),
         edgeBlur = true,
         topBar = {
-            if (state.error.isNotBlank()) {
-                Surface(
-                    modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
-                    color = MaterialTheme.colorScheme.errorContainer,
-                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+            // 玻璃顶栏：标题 + 页面动作。渐进模糊由 edgeBlur 对整条 bar 生效。
+            Column(Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        state.error,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
-                        style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis,
+                        text = state.page.screenTitle,
+                        modifier = Modifier.weight(1f).semantics { heading() },
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold,
                     )
+                    when (state.page) {
+                        AppPage.PACKS -> TextButton(
+                            onClick = controller::refreshInstalled,
+                            enabled = connectedAndIdle,
+                        ) { Text("刷新") }
+                        AppPage.STATS -> TextButton(
+                            onClick = controller::refreshStats,
+                            enabled = connectedAndIdle,
+                        ) { Text("刷新") }
+                        else -> Unit
+                    }
+                }
+                // 未找到手环的错误提示：浮动玻璃卡片，淡入淡出，不再红色铺满顶部。
+                AnimatedVisibility(
+                    visible = state.error.isNotBlank(),
+                    enter = fadeIn(tween(220)) + slideInVertically(tween(280)) { -it / 2 },
+                    exit = fadeOut(tween(180)) + slideOutVertically(tween(220)) { -it / 2 },
+                ) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 4.dp)
+                            .semantics { liveRegion = LiveRegionMode.Polite },
+                    ) {
+                        GlassSurface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(18.dp),
+                            emphasis = GlassEmphasis.Prominent,
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                SfIcon(
+                                    symbol = SfSymbol.Warning,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.error,
+                                    size = 18.dp,
+                                )
+                                Text(
+                                    state.error,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.error,
+                                    maxLines = 3,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
                 }
             }
         },
-        bottomBar = { NavigationDock(state.page, controller::navigate) },
+        bottomBar = {
+            LiquidNavigationDock(
+                selectedPage = state.page,
+                onSelect = controller::navigate,
+                compactProgress = compactProgress,
+            )
+        },
     ) { bars ->
-        // Each tab owns the list and overscroll effect. Switching tabs discards any in-flight bounce.
-        key(state.page) {
-            GlasmioOverscrollHost(Modifier.padding(top = bars.calculateTopPadding()).clipToBounds()) {
+        // 页面切换动画：新页从右侧滑入 + 淡入，旧页向左淡出，方向随 tab 顺序。
+        AnimatedContent(
+            targetState = state.page,
+            transitionSpec = {
+                val from = AppPage.entries.indexOf(initialState)
+                val to = AppPage.entries.indexOf(targetState)
+                val forward = to > from
+                val slide = if (forward) 1 else -1
+                (slideInHorizontally(tween(300)) { slide * it / 4 } + fadeIn(tween(240)))
+                    .togetherWith(slideOutHorizontally(tween(240)) { -slide * it / 4 } + fadeOut(tween(180)))
+            },
+            label = "page-transition",
+        ) { page ->
+            // Each tab owns the list and overscroll effect. Switching tabs discards any in-flight bounce.
+            GlasmioOverscrollHost(Modifier.fillMaxSize().padding(top = bars.calculateTopPadding()).clipToBounds()) {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize().consumeWindowInsets(bars),
                     contentPadding = PaddingValues(
                         start = 20.dp,
-                        top = 24.dp,
+                        top = 12.dp,
                         end = 20.dp,
                         bottom = bars.calculateBottomPadding() + 16.dp,
                     ),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(22.dp),
                 ) {
-                    item(key = "title") {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text(
-                                text = state.page.screenTitle,
-                                modifier = Modifier.weight(1f).semantics { heading() },
-                                style = MaterialTheme.typography.headlineLarge,
-                                fontWeight = FontWeight.Bold,
-                            )
-                            when (state.page) {
-                                AppPage.PACKS -> TextButton(
-                                    onClick = controller::refreshInstalled,
-                                    enabled = connectedAndIdle,
-                                ) { Text("刷新") }
-                                AppPage.STATS -> TextButton(
-                                    onClick = controller::refreshStats,
-                                    enabled = connectedAndIdle,
-                                ) { Text("刷新") }
-                                else -> Unit
-                            }
-                        }
-                    }
-                    when (state.page) {
+                    when (page) {
                         AppPage.HOME -> homeItems(state, controller)
                         AppPage.PACKS -> packItems(state, controller)
                         AppPage.SAVES -> saveItems(state, controller) {
@@ -148,49 +202,40 @@ fun AmakanoApp(state: AndroidState, controller: AndroidController, modifier: Mod
     }
 }
 
+/** 真正的液态 dock：GlasmioNavigationBar + SF Symbols 图标 + 液态玻璃材质与折射。 */
 @Composable
-private fun NavigationDock(selectedPage: AppPage, onSelect: (AppPage) -> Unit) {
+private fun LiquidNavigationDock(
+    selectedPage: AppPage,
+    onSelect: (AppPage) -> Unit,
+    compactProgress: MutableState<Float>,
+) {
+    // SfSymbol 枚举覆盖有限；BookmarkFilled / ChartBarFilled 不在其中，
+    // 用语义最近的 StarFilled（存档）和 ClockFilled（阅读时长统计）代替。
+    val items = remember {
+        listOf(
+            GlasmioTabItem(AppPage.HOME, "首页", SfSymbol.HouseFilled),
+            GlasmioTabItem(AppPage.PACKS, "章节", SfSymbol.Layers),
+            GlasmioTabItem(AppPage.SAVES, "存档", SfSymbol.StarFilled),
+            GlasmioTabItem(AppPage.STATS, "统计", SfSymbol.ClockFilled),
+            GlasmioTabItem(AppPage.SETTINGS, "设置", SfSymbol.Settings),
+        )
+    }
     Box(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
-        GlassSurface(
+        GlasmioNavigationBar(
+            items = items,
+            selectedKey = selectedPage,
+            onSelected = onSelect,
+            onExpand = {},
+            compactProgress = compactProgress,
+            compactSize = CompactBottomControlSize,
             modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth(),
-            shape = CircleShape,
-            material = NavigationGlassMaterial.RegularMedium,
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(4.dp).selectableGroup(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                AppPage.entries.forEach { page ->
-                    val selected = page == selectedPage
-                    val tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(CircleShape)
-                            .background(if (selected) MaterialTheme.colorScheme.onSurface.copy(alpha = .1f) else Color.Transparent)
-                            .selectable(selected = selected, role = Role.Tab, onClick = { onSelect(page) })
-                            .heightIn(min = 54.dp)
-                            .padding(vertical = 6.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
-                    ) {
-                        AppIcon(page.icon, Modifier.size(22.dp), tint)
-                        Text(
-                            text = page.title,
-                            color = tint,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                            maxLines = 1,
-                        )
-                    }
-                }
-            }
-        }
+        )
     }
 }
+
 
 private fun LazyListScope.homeItems(state: AndroidState, controller: AndroidController) {
     transferItem(state, controller)
@@ -237,7 +282,7 @@ private fun LazyListScope.homeItems(state: AndroidState, controller: AndroidCont
             GlasmioListRow(
                 title = "章节同步",
                 subtitle = "已安装 ${state.installed.size} 章 · ${state.library.size} 条可用线路",
-                leading = { AppIcon(R.drawable.ic_layers) },
+                leading = { SfIcon(SfSymbol.Layers, contentDescription = null, modifier = Modifier.size(22.dp)) },
                 onClick = { controller.navigate(AppPage.PACKS) },
                 showTopSeparator = false,
                 showDisclosure = false,
@@ -245,7 +290,7 @@ private fun LazyListScope.homeItems(state: AndroidState, controller: AndroidCont
             GlasmioListRow(
                 title = "阅读统计",
                 subtitle = "查看手环上的阅读记录",
-                leading = { AppIcon(R.drawable.ic_clock) },
+                leading = { SfIcon(SfSymbol.ClockFilled, contentDescription = null, modifier = Modifier.size(22.dp)) },
                 onClick = { controller.navigate(AppPage.STATS) },
                 showDisclosure = false,
             )
@@ -502,10 +547,6 @@ private fun SecondaryText(text: String) {
     Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
-@Composable
-private fun AppIcon(resource: Int, modifier: Modifier = Modifier.size(22.dp), tint: Color = MaterialTheme.colorScheme.primary) {
-    Icon(painterResource(resource), contentDescription = null, modifier = modifier, tint = tint)
-}
 
 private val AppPage.screenTitle: String
     get() = when (this) {
@@ -514,15 +555,6 @@ private val AppPage.screenTitle: String
         AppPage.SAVES -> "手环存档"
         AppPage.STATS -> "阅读统计"
         AppPage.SETTINGS -> "设置"
-    }
-
-private val AppPage.icon: Int
-    get() = when (this) {
-        AppPage.HOME -> R.drawable.ic_home
-        AppPage.PACKS -> R.drawable.ic_layers
-        AppPage.SAVES -> R.drawable.ic_bookmark
-        AppPage.STATS -> R.drawable.ic_chart
-        AppPage.SETTINGS -> R.drawable.ic_settings
     }
 
 @Composable
