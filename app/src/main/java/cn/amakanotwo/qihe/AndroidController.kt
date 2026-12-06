@@ -1,6 +1,7 @@
 package cn.amakanotwo.qihe
 
 import android.app.Application
+import android.net.Uri
 import android.util.Log
 import android.widget.Toast
 import androidx.lifecycle.AndroidViewModel
@@ -103,9 +104,11 @@ class AndroidController(application: Application) : AndroidViewModel(application
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
-            runCatching { BandProtocol.packs(getApplication<Application>().assets) }
+            runCatching { BandProtocol.packs(getApplication<Application>()) }
                 .onSuccess { packs -> _state.update { it.copy(library = packs) } }
-                .onFailure { reportError(it) }
+                .onFailure {
+                    if (it !is java.io.FileNotFoundException) reportError(it)
+                }
         }
         val packageInfo = runCatching {
             getApplication<Application>().packageManager.getPackageInfo(getApplication<Application>().packageName, 0)
@@ -216,6 +219,15 @@ class AndroidController(application: Application) : AndroidViewModel(application
         loadInstalled()
     }
 
+    fun importLibrary(uri: Uri) = launchAction("正在导入章节 ZIP…") {
+        val context = getApplication<Application>()
+        val imported = withContext(Dispatchers.IO) {
+            val input = requireNotNull(context.contentResolver.openInputStream(uri)) { "无法读取所选 ZIP" }
+            input.use { BandProtocol.importLibrary(it, context.filesDir) }
+        }
+        _state.update { it.copy(library = imported, error = "", status = "已导入 ${imported.size} 章") }
+    }
+
     private suspend fun loadInstalled(): List<InstalledPack> {
         val response = request("amakano.pack.list", timeoutMs = 8_000)
         val packs = response.optJSONArray("packs")
@@ -270,7 +282,7 @@ class AndroidController(application: Application) : AndroidViewModel(application
                     )
                 }
                 val parsed = withContext(Dispatchers.IO) {
-                    BandProtocol.readPack(getApplication<Application>().assets, pack)
+                    BandProtocol.readPack(getApplication<Application>(), pack)
                 }
                 val chunks = BandProtocol.chunks(parsed.files, _state.value.chunkBytes)
                 val requestId = BandProtocol.newRequestId("pack")

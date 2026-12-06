@@ -7,12 +7,12 @@ AstroBox is not required. Pair the wearable in Xiaomi Wear / Mi Fitness first, t
 ## Features
 
 - Connects to a paired Xiaomi wearable through Xiaomi's Android SDK and the Vela `system.interconnect` channel.
-- Launches the companion Vela app and transfers the bundled chapter image packs with resumable, acknowledged chunks.
+- Launches the companion Vela app and transfers imported chapter packs with resumable, acknowledged chunks.
 - Reads and exports game saves. The current Vela app version disables remote save writes.
 - Reads the Vela app's reading statistics.
 - Uses Glasmio 0.1.6 components for translucent liquid-glass surfaces.
 
-The current bundle includes the Chitose, Rei, and Yuzuru route image packs. Cloud-save account linking from the AstroBox plugin is not part of this Android app.
+Chapter resources are not bundled in the Android app. Use the **Import ZIP** button on the chapter screen to select a ZIP containing a root-level `index.json` and the referenced `pNN.pack` files. Cloud-save account linking from the AstroBox plugin is not part of this Android app.
 
 ## Build
 

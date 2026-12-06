@@ -1,10 +1,14 @@
 package cn.amakanotwo.qihe
 
-import android.content.res.AssetManager
+import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.InputStream
+import java.util.UUID
 import java.util.Base64
+import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 
 data class ChapterPack(
@@ -38,30 +42,26 @@ object BandProtocol {
 
     fun newRequestId(prefix: String): String = "$prefix-${System.currentTimeMillis()}-${Thread.currentThread().id}"
 
-    fun packs(assets: AssetManager): List<ChapterPack> {
-        val index = assets.open("packs/index.json").bufferedReader().use { it.readText() }
-        val entries = JSONObject(index).getJSONArray("packs")
-        return (0 until entries.length()).map { position ->
-            val pack = entries.getJSONObject(position)
-            ChapterPack(
-                number = pack.getInt("number"),
-                id = pack.getString("id"),
-                title = pack.getString("title"),
-                file = pack.getString("file"),
-                bytes = pack.getLong("bytes"),
-                minutes = pack.getInt("minutes"),
-                scenes = pack.getInt("scenes"),
-                dialogues = pack.getInt("dialogues"),
-            )
-        }
+    fun packs(context: Context): List<ChapterPack> {
+        val library = File(context.filesDir, "library")
+        val indexFile = File(library, "index.json")
+        if (!indexFile.isFile) return emptyList()
+        return parsePacks(indexFile)
     }
 
-    fun readPack(assets: AssetManager, pack: ChapterPack): ParsedPack {
+    fun readPack(context: Context, pack: ChapterPack): ParsedPack {
+        val library = File(context.filesDir, "library")
+        val importedFile = File(library, pack.file)
+        require(importedFile.isFile) { "章节包文件缺失：${pack.file}" }
+        return readPack(importedFile.inputStream(), pack)
+    }
+
+    private fun readPack(input: InputStream, pack: ChapterPack): ParsedPack {
         val files = mutableListOf<PackFile>()
         var byteCount = 0
         var metadata: JSONObject? = null
 
-        ZipInputStream(assets.open("packs/${pack.file}")).use { archive ->
+        ZipInputStream(input).use { archive ->
             while (true) {
                 val entry = archive.nextEntry ?: break
                 if (entry.isDirectory) continue
@@ -87,6 +87,88 @@ object BandProtocol {
         require(manifest.optString("chapterName").isNotBlank()) { "章节包缺少章节名称" }
         require(files.isNotEmpty()) { "章节包没有可传输的文件" }
         return ParsedPack(manifest, files, byteCount)
+    }
+
+    fun importLibrary(input: InputStream, filesDir: File): List<ChapterPack> {
+        val staging = File(filesDir, "library-import-${UUID.randomUUID()}")
+        require(staging.mkdirs()) { "无法创建资源包导入目录" }
+        var totalBytes = 0L
+        try {
+            ZipInputStream(input).use { archive ->
+                while (true) {
+                    val entry = archive.nextEntry ?: break
+                    if (entry.isDirectory) continue
+                    val path = entry.name.replace('\\', '/')
+                    require(path == "index.json" || Regex("p[0-9]{2}\\.pack").matches(path)) {
+                        "ZIP 中包含无法导入的文件"
+                    }
+                    val target = File(staging, path)
+                    require(target.canonicalPath.startsWith(staging.canonicalPath + File.separator)) {
+                        "ZIP 中包含无效路径"
+                    }
+                    require(target.parentFile?.mkdirs() == true || target.parentFile?.isDirectory == true) {
+                        "无法创建资源包目录"
+                    }
+                    target.outputStream().buffered().use { output ->
+                        val buffer = ByteArray(16 * 1024)
+                        while (true) {
+                            val count = archive.read(buffer)
+                            if (count < 0) break
+                            totalBytes += count
+                            require(totalBytes <= 80_000_000) { "导入文件超过 80 MB" }
+                            output.write(buffer, 0, count)
+                        }
+                    }
+                    archive.closeEntry()
+                }
+            }
+
+            val imported = parsePacks(File(staging, "index.json"))
+            require(imported.isNotEmpty()) { "ZIP 中没有可导入的章节" }
+            imported.forEach { pack ->
+                val file = File(staging, pack.file)
+                require(file.isFile && file.length() <= MAX_PACK_BYTES) { "缺少章节包：${pack.file}" }
+                val parsed = readPack(file.inputStream(), pack)
+                require(parsed.metadata.optString("packId") == pack.id) { "章节包清单与内容不匹配：${pack.title}" }
+            }
+
+            val destination = File(filesDir, "library")
+            val backup = File(filesDir, "library-backup-${UUID.randomUUID()}")
+            if (destination.exists()) require(destination.renameTo(backup)) { "无法暂存已有资源包" }
+            if (!staging.renameTo(destination)) {
+                if (backup.exists()) backup.renameTo(destination)
+                error("无法保存导入的资源包")
+            }
+            backup.deleteRecursively()
+            return imported
+        } catch (error: Exception) {
+            staging.deleteRecursively()
+            throw error
+        }
+    }
+
+    private fun parsePacks(indexFile: File): List<ChapterPack> {
+        require(indexFile.isFile) { "ZIP 中缺少 index.json" }
+        val entries = JSONObject(indexFile.readText()).getJSONArray("packs")
+        val packs = (0 until entries.length()).map { position ->
+            val pack = entries.getJSONObject(position)
+            val file = pack.getString("file")
+            require(Regex("p[0-9]{2}\\.pack").matches(file)) { "资源包清单包含无效文件名" }
+            ChapterPack(
+                number = pack.getInt("number"),
+                id = pack.getString("id"),
+                title = pack.getString("title"),
+                file = file,
+                bytes = pack.getLong("bytes"),
+                minutes = pack.getInt("minutes"),
+                scenes = pack.getInt("scenes"),
+                dialogues = pack.getInt("dialogues"),
+            )
+        }
+        require(packs.map { it.file }.distinct().size == packs.size) { "资源包清单包含重复文件" }
+        require(packs.map { it.number }.distinct().size == packs.size) { "资源包清单包含重复章节编号" }
+        require(packs.map { it.id }.distinct().size == packs.size) { "资源包清单包含重复章节标识" }
+        return packs.sortedBy { it.number }
     }
 
     fun chunks(files: List<PackFile>, chunkBytes: Int = CHUNK_BYTES): List<PackChunk> {

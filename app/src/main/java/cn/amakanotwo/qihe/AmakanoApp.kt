@@ -1,6 +1,8 @@
 package cn.amakanotwo.qihe
 
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -74,6 +76,9 @@ fun AmakanoApp(state: AndroidState, controller: AndroidController, modifier: Mod
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val connectedAndIdle = state.connected && !state.busy
+    val libraryPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) controller.importLibrary(uri)
+    }
 
     // Dock 收缩进度：目前固定展开（0f）。预留将来滚动时收缩成图标。
     val compactProgress = remember { mutableStateOf(0f) }
@@ -102,9 +107,9 @@ fun AmakanoApp(state: AndroidState, controller: AndroidController, modifier: Mod
                     )
                     when (state.page) {
                         AppPage.PACKS -> TextButton(
-                            onClick = controller::refreshInstalled,
-                            enabled = connectedAndIdle,
-                        ) { Text("刷新") }
+                            onClick = { libraryPicker.launch(arrayOf("application/zip", "application/octet-stream")) },
+                            enabled = !state.busy,
+                        ) { Text("导入 ZIP") }
                         AppPage.STATS -> TextButton(
                             onClick = controller::refreshStats,
                             enabled = connectedAndIdle,
@@ -307,7 +312,15 @@ private fun LazyListScope.homeItems(state: AndroidState, controller: AndroidCont
 private fun LazyListScope.packItems(state: AndroidState, controller: AndroidController) {
     transferItem(state, controller)
     item(key = "routes") {
-        Group("个人线路") {
+        Group("章节") {
+            if (state.library.isEmpty()) {
+                GlasmioListRow(
+                    title = "尚未导入章节",
+                    subtitle = "选择 ZIP 文件后即可同步",
+                    showTopSeparator = false,
+                    showDisclosure = false,
+                )
+            }
             state.library.forEachIndexed { index, pack ->
                 val installed = state.installed.any { it.id == pack.id }
                 GlasmioListRow(
